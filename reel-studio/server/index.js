@@ -5,6 +5,7 @@ import path from 'node:path';
 import * as media from './media.js';
 import * as asr from './transcribe.js';
 import * as render from './render.js';
+import * as phone from './phone.js';
 
 const ROOT = path.join(import.meta.dirname, '..'), PORT = +(process.env.PORT ?? 4400);
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.woff2': 'font/woff2', '.jpg': 'image/jpeg', '.png': 'image/png', '.mp4': 'video/mp4', '.m4a': 'audio/mp4', '.svg': 'image/svg+xml' };
@@ -38,7 +39,7 @@ async function file(req, res, base, rel, headers = {}) {
   fs.createReadStream(full, { start: from, end: to }).on('error', () => res.destroy()).pipe(res);
 }
 
-async function route(req, res) {
+async function route(req, res, local) {
   const url = new URL(req.url, 'http://localhost'), parts = decodeURIComponent(url.pathname).split('/').filter(Boolean);
   const [top, name, id, sub, ...rest] = parts, is = (m, n) => req.method === m && name === n;
   if (top !== 'api') {
@@ -59,15 +60,27 @@ async function route(req, res) {
       return send(res, all.sort((a, b) => b.updated - a.updated));
     }
     const f = projectFile(id || '');
+    if (req.method === 'GET' && sub === 'rev') return send(res, { rev: await revision(f) });
     if (req.method === 'GET') return send(res, JSON.parse(await fsp.readFile(f, 'utf8').catch(() => { throw fail('Reel not found.', 404); })));
     if (req.method === 'PUT') {
       const body = await json(req);
       if (body.id !== id) throw fail('Project id mismatch.', 400);
-      const tmp = `${f}.${process.hrtime.bigint()}.tmp`; // write then rename, so a crash can't leave half a project
-      await fsp.writeFile(tmp, JSON.stringify(body)); await fsp.rename(tmp, f);
-      return send(res, { ok: true });
+      return send(res, { rev: await locked(id, async () => {
+        const now = await revision(f);
+        // The computer and phone can have the same reel open; never let an old copy overwrite a newer one.
+        if (now !== null && now !== (body.rev || 0)) throw fail('This reel was changed on another device.', 409);
+        body.rev = (now || 0) + 1;
+        const tmp = `${f}.${process.hrtime.bigint()}.tmp`; // write then rename, so a crash can't leave half a project
+        await fsp.writeFile(tmp, JSON.stringify(body)); await fsp.rename(tmp, f);
+        return body.rev;
+      }) });
     }
     if (req.method === 'DELETE') { await fsp.rm(f, { force: true }); return send(res, { ok: true }); }
+  }
+  if (name === 'phone' && local) {
+    if (req.method === 'GET') return send(res, await phone.status());
+    if (req.method === 'POST') return send(res, await phone.start(+(process.env.PHONE_PORT ?? PORT + 1)));
+    if (req.method === 'DELETE') return send(res, await phone.stop());
   }
   if (is('GET', 'media')) return send(res, await media.list());
   if (is('POST', 'media')) return send(res, await media.add(req, url.searchParams.get('name') || 'file'));
@@ -88,16 +101,28 @@ async function route(req, res) {
   throw fail('Not found.', 404);
 }
 
+const revision = (f) => fsp.readFile(f, 'utf8').then((s) => JSON.parse(s).rev || 0, () => null);
+const locks = new Map(); // one save at a time per reel
+function locked(id, fn) {
+  const next = (locks.get(id) || Promise.resolve()).then(fn), tail = next.catch(() => {});
+  locks.set(id, tail); tail.then(() => { if (locks.get(id) === tail) locks.delete(id); });
+  return next;
+}
+
 const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
 export const server = http.createServer((req, res) => {
   // Only this computer's own pages may talk to the app: blocks other websites and DNS rebinding.
   const origin = req.headers.origin;
   if (!LOCAL.test(req.headers.host || '') || (origin && origin !== `http://${req.headers.host}`)) return send(res, { error: 'Forbidden.' }, 403);
-  route(req, res).catch((e) => {
+  handle(req, res, true);
+});
+function handle(req, res, local) {
+  route(req, res, local).catch((e) => {
     if (!e.status) console.error(e);
     if (res.headersSent) res.destroy(); else send(res, { error: e instanceof URIError ? 'Bad address.' : e.message }, e.status || (e instanceof URIError ? 400 : 500));
   });
-});
+}
+phone.setHandler((req, res) => handle(req, res, false));
 server.requestTimeout = 0; // large uploads
 
 await media.setup();

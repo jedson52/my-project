@@ -67,6 +67,14 @@ function drawBroll(ctx, th, clip, t, src, k, exporting) {
   ctx.restore();
 }
 
+const SPLIT = 960;
+/** 0..1: how far the speaker has moved aside for a card. Stays put between cards that touch. */
+function beside(p, t) {
+  const cards = p.graphics.filter((g) => g.card);
+  return Math.max(0, ...activeAt(cards, t).map((g) => Math.min(
+    cards.some((o) => o !== g && Math.abs(o.end - g.start) < 0.05) ? 1 : ease((t - g.start) / TR),
+    cards.some((o) => o !== g && Math.abs(o.start - g.end) < 0.05) ? 1 : ease((g.end - t) / TR))));
+}
 const TR = 0.3;
 let cache = { words: null, max: 0, chunks: [] };
 function chunksOf(words, max) {
@@ -143,7 +151,9 @@ export function drawFrame(ctx, p, t, source, { exporting = false, guides = false
   ctx.save(); ctx.textBaseline = 'alphabetic';
   background(ctx, th, t);
 
-  const broll = activeAt(p.broll, t).at(-1);
+  const main = activeAt(p.main, t).at(-1), src = main && source(main);
+  // An empty slot must never hide or move the speaker.
+  const slots = activeAt(p.broll, t), broll = slots.filter((c) => c.mediaId || (!exporting && !src)).at(-1);
   // Clips that touch hand over directly: the earlier one stays underneath while the next one enters.
   const before = broll && p.broll.find((c) => c !== broll && Math.abs(c.end - broll.start) < 0.05);
   const after = broll && p.broll.some((c) => c !== broll && Math.abs(c.start - broll.end) < 0.05);
@@ -153,11 +163,13 @@ export function drawFrame(ctx, p, t, source, { exporting = false, guides = false
     k = cut ? 1 : ease((t - broll.start) / TR);
     if (!cut && !after) k = Math.min(k, ease((broll.end - t) / TR));
   }
-  const main = activeAt(p.main, t).at(-1), src = main && source(main);
   let rect = FULL;
+  if (p.stage === 'split' && src && !broll) rect = lerp(FULL, [0, SPLIT, W, H - SPLIT], beside(p, t));
   if (broll?.layout === 'top') rect = lerp(FULL, [0, H / 2, W, H / 2], k);
   if (broll?.layout === 'bottom') rect = lerp(FULL, [0, 0, W, H / 2], k);
-  const drawMain = (r, radius) => src && cover(ctx, src, r, main.zoom, main.x, main.y, radius);
+  // In a half-height frame, show the top of the shot, where the recorder asks for your face.
+  const lean = rect[3] < H ? -0.95 * (H - rect[3]) / (H / 2) : 0;
+  const drawMain = (r, radius) => src && cover(ctx, src, r, main.zoom, main.x, clamp(main.y + lean, -1, 1), radius);
   drawMain(rect, 0);
   if (broll) {
     if (before && k < 1 && t - broll.start < TR) drawBroll(ctx, th, before, before.end, source(before), 1, exporting);
@@ -165,6 +177,11 @@ export function drawFrame(ctx, p, t, source, { exporting = false, guides = false
     if (broll.layout === 'pip' && src) drawMain([65, 780, 300, 380], 32);
   }
 
+  if (!exporting && src && !broll && slots.length) {
+    ctx.font = '600 30px Inter, sans-serif'; ctx.textAlign = 'left';
+    const text = `Add b-roll: ${slots.at(-1).cue || 'any clip'}`, w = ctx.measureText(text).width + 48;
+    ctx.fillStyle = 'rgba(0,0,0,.7)'; roundRect(ctx, 65, 150, w, 64, 32); ctx.fill(); ctx.fillStyle = '#ffb454'; ctx.fillText(text, 89, 192);
+  }
   for (const g of activeAt(p.graphics, t)) drawGraphic(ctx, th, g, t);
   captions(ctx, p, t);
 

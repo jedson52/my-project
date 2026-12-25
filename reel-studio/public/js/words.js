@@ -1,3 +1,5 @@
+import { newMain, duration, clamp } from './model.js';
+
 // Caption text handling: spoken numbers to figures, grouping into on-screen chunks, SRT, retiming.
 const UNITS = { zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19 };
 const TENS = { twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
@@ -137,4 +139,59 @@ export function fromSrt(text) {
     if (m) words.push(...spread(m[3].replace(/<[^>]+>/g, ' '), sec(m[1]), sec(m[2])));
   }
   return words;
+}
+
+const plain = (w) => w.toLowerCase().replace(/[^a-z0-9%$]/g, '');
+/** Pairs of [old index, new index] for the words two readings of a script share, in order. */
+export function align(a, b) {
+  const x = a.map((w) => plain(w.w)), y = b.map((w) => plain(w.w)), m = x.length, n = y.length;
+  const best = Array.from({ length: m + 1 }, () => new Uint16Array(n + 1));
+  for (let i = m - 1; i >= 0; i--) for (let j = n - 1; j >= 0; j--) best[i][j] = x[i] && x[i] === y[j] ? best[i + 1][j + 1] + 1 : Math.max(best[i + 1][j], best[i][j + 1]);
+  const out = [];
+  for (let i = 0, j = 0; i < m && j < n;) {
+    if (x[i] && x[i] === y[j] && best[i][j] === best[i + 1][j + 1] + 1) out.push([i++, j++]);
+    else if (best[i + 1][j] >= best[i][j + 1]) i++; else j++;
+  }
+  return out;
+}
+
+/** Move graphics and b-roll from the old words' timing to the new words' timing. */
+export function retime(project, words, end) {
+  const old = figures(project.captions.words), was = duration(project), pairs = align(old, words);
+  const matched = old.length ? pairs.length / old.length : 0;
+  let map;
+  if (matched >= 0.35 && pairs.length > 2) {
+    const pts = pairs.map(([i, j]) => [old[i].s, words[j].s]);
+    map = (t) => {
+      if (t < 0.3) return 0; // the opening visual always starts the reel
+      if (t >= was - 0.4) return end;
+      const k = pts.findIndex(([o]) => o >= t - 1e-6);
+      if (k === 0) return Math.max(0, pts[0][1] * t / (pts[0][0] || 1));
+      if (k < 0) { const [o, n] = pts.at(-1); return Math.min(end, n + t - o); }
+      const [o1, n1] = pts[k - 1], [o2, n2] = pts[k];
+      return o2 > o1 ? n1 + (n2 - n1) * (t - o1) / (o2 - o1) : n1;
+    };
+  } else map = (t) => t / was * end;
+  const move = (c) => {
+    const d = { ...c, start: clamp(map(c.start), 0, end), end: clamp(map(c.end), 0, end) };
+    if (c.type === 'list') d.props = { ...c.props, every: +(c.props.every * (d.end - d.start) / (c.end - c.start)).toFixed(2) };
+    return d;
+  };
+  const said = new Set(pairs.map(([i]) => i));
+  // Drop visuals for lines that were skipped: none of their words were heard and their time collapsed.
+  const keep = (list) => list.map((c) => [c, move(c)]).filter(([c, d]) => {
+    const len = d.end - d.start, lines = old.flatMap((w, i) => (w.s >= c.start && w.s < c.end ? [i] : []));
+    return len > 0.3 && !(matched >= 0.35 && lines.length > 2 && !lines.some((i) => said.has(i)) && len < (c.end - c.start) / 2);
+  }).map(([, d]) => d);
+  return { matched, project: { ...project, graphics: keep(project.graphics), broll: keep(project.broll), captions: { ...project.captions, words } } };
+}
+
+/** Put a new recording into a reel: trim the dead air at both ends and line the visuals up with the voice. */
+export function useTake(project, media, heard) {
+  const words = figures(heard);
+  const from = words.length ? Math.max(0, words[0].s - 0.25) : 0, to = words.length ? Math.min(media.duration, words.at(-1).e + 0.6) : media.duration;
+  const main = [newMain({ mediaId: media.id, start: 0, end: to - from, in: from })];
+  if (!words.length) return { matched: 0, project: { ...project, main } };
+  const r = retime(project, words.map((w) => ({ ...w, s: w.s - from, e: w.e - from })), to - from);
+  return { matched: r.matched, project: { ...r.project, main } };
 }

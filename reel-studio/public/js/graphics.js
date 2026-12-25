@@ -249,6 +249,12 @@ export function graphicHeight(g, th) {
   }
   return heights.get(key);
 }
+/** Where a graphic sits: 'front' low over your chest, 'split' above you, otherwise mid-screen. */
+export function place(g, th, stage) {
+  const h = graphicHeight(g, th), front = stage === 'front' || (stage === 'split' && !g.card);
+  const scale = Math.floor(Math.min(1, (front ? 430 : stage === 'split' ? 640 : 710) / h) * 100) / 100;
+  return { ...g, scale, y: Math.round(front ? 1010 - h * scale / 2 : stage === 'split' ? 625 : 660) };
+}
 export const forgetHeights = () => heights.clear(); // after fonts load, measurements change
 
 export function drawGraphic(ctx, th, g, t) {

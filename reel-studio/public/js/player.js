@@ -7,6 +7,16 @@ import { $ } from './ui.js';
 const els = new Map(); // clip id → element
 const canvas = $('#view'), ctx = canvas.getContext('2d');
 export const url = (m) => '/media/' + m.file;
+export const touch = matchMedia('(pointer: coarse)').matches;
+// Phones preview the light copy, loaded as a blob: iOS won't stream video from a home-network HTTPS address.
+const blobs = new Map();
+function previewUrl(m) {
+  if (location.protocol !== 'https:') return Promise.resolve('/media/' + (touch && m.small || m.file));
+  if (!blobs.has(m.id)) blobs.set(m.id, fetch('/media/' + (m.small || m.file)).then((r) => { if (!r.ok) throw new Error(r.status); return r.blob(); }).then((b) => URL.createObjectURL(b)).catch((e) => { blobs.delete(m.id); throw e; }));
+  return blobs.get(m.id);
+}
+// Phones allow few open videos, so pieces cut from one clip share a player there.
+const keyOf = (c) => (touch && S.p.main.includes(c) ? 'main:' + c.mediaId : c.id);
 let queued = false, t0 = 0, wall = 0;
 
 function element(key, m, image) {
@@ -17,7 +27,8 @@ function element(key, m, image) {
   el.dataset.media = m.id;
   if (image) el.onload = redraw;
   else { el.preload = 'auto'; el.playsInline = true; el.onseeked = el.onloadeddata = redraw; }
-  el.src = url(m); els.set(key, el);
+  els.set(key, el);
+  if (image) el.src = url(m); else previewUrl(m).then((u) => { if (els.get(key) === el) el.src = u; }, () => {});
   return el;
 }
 function drop(key) { const el = els.get(key); if (el instanceof HTMLMediaElement) { el.pause(); el.removeAttribute('src'); el.load(); } els.delete(key); }
@@ -43,7 +54,9 @@ function sync() {
     // Keep only nearby clips loaded; browsers limit how many videos can be open.
     if (t < c.start - 3 || t > c.end + 1) continue;
     const live = t >= c.start && t < c.end, at = c.in + (clamp(t, c.start, c.end) - c.start) * (c.speed || 1);
-    run(c.id, element(c.id, m), at, live, c.speed || 1, track === 'main' && live ? c.volume : 0);
+    const key = keyOf(c);
+    if (key !== c.id && !live && (want.has(key) || p.main.some((o) => o.mediaId === c.mediaId && t >= o.start && t < o.end))) continue;
+    run(key, element(key, m), at, live, c.speed || 1, track === 'main' && live ? c.volume : 0);
     if (track === 'main' && live && m.audio) talking = Math.max(talking, (m.peaks?.[Math.floor(at * 25)] || 0) * c.volume);
   }
   const mm = p.music && S.media.get(p.music.mediaId);
@@ -52,7 +65,7 @@ function sync() {
 }
 
 export function source(clip) {
-  const el = els.get(clip.id);
+  const el = els.get(clip.id) || els.get(keyOf(clip));
   if (!el) return null;
   return el instanceof Image ? (el.complete && el.naturalWidth ? el : null) : el.readyState >= 2 && el.videoWidth ? el : null;
 }
@@ -66,7 +79,14 @@ function paint() {
   if (S.playing) redraw();
 }
 export function redraw() { if (!queued) { queued = true; requestAnimationFrame(paint); } }
-export function play() { if (S.t >= duration(S.p) - 0.05) S.t = 0; t0 = S.t; wall = performance.now(); S.playing = true; emit('playing'); redraw(); }
+export function play() {
+  if (S.t >= duration(S.p) - 0.05) S.t = 0;
+  t0 = S.t; wall = performance.now(); S.playing = true;
+  sync();
+  // Phones only allow sound that starts inside a tap, so wake every player now.
+  if (touch) for (const el of els.values()) if (el instanceof HTMLMediaElement && el.paused) el.play().then(() => { if (!S.playing) el.pause(); }).catch(() => {});
+  emit('playing'); redraw();
+}
 export function pause() { if (!S.playing) return; S.playing = false; emit('playing'); redraw(); }
 export function seek(t) { S.t = clamp(t, 0, Math.max(0, duration(S.p) - 0.01)); t0 = S.t; wall = performance.now(); redraw(); }
 

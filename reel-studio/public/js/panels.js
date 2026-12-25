@@ -2,11 +2,13 @@
 import { S, on, change, select, find, api, openNew, emit } from './store.js';
 import { THEMES, FONTS, CAPTION_PRESETS, captionStyle, LAYOUTS, MOTIONS, TRANSITIONS, newBroll, newMain, newGraphic, newProject, duration, tighten, clamp, W, H } from './model.js';
 import { chunk, figures, retext, spread, toSrt, fromSrt } from './words.js';
-import { GRAPHICS, graphicHeight, drawGraphic } from './graphics.js';
+import { GRAPHICS, graphicHeight, drawGraphic, place } from './graphics.js';
 import { TEMPLATES, fromTemplate } from './templates.js';
 import { check, suggest } from './advice.js';
 import { drawFrame } from './compositor.js';
 import { seek } from './player.js';
+import { listen } from './speech.js';
+import { openRecorder } from './record.js';
 import { h, $, button, act, toast, text, area, number, color, range, pick, toggle, time } from './ui.js';
 
 export const heightOf = (g) => graphicHeight(g, THEMES[S.p.theme]);
@@ -20,11 +22,14 @@ const icon = (d, size = 22, color = 'currentColor') => {
   s.setAttribute('width', size); s.setAttribute('height', size); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true');
   s.innerHTML = `<path d="${d}" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`; return s;
 };
-S.openTab = (id) => { if (S.tab !== id) { S.tab = id; tabs(); panel(); } };
+// On phones the panels are sheets that slide over the timeline; `sheet` says which one is open.
+export const sheet = (name) => { if (name) document.body.dataset.sheet = name; else delete document.body.dataset.sheet; dispatchEvent(new Event('resize')); };
+S.openTab = (id) => { if (S.tab !== id) { S.tab = id; tabs(); panel(); } sheet('panel'); };
+S.openSettings = () => sheet('settings');
 
 function tabs() {
   const n = check(S.p, S.media, heightOf).filter((c) => !c.ok).length;
-  $('#tabs').replaceChildren(...Object.entries(TABS).map(([id, [name, d]]) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(S.tab === id), onclick: () => S.openTab(id) }, icon(d), name, id === 'check' && n > 0 && h('span', { class: 'count' }, n))));
+  $('#tabs').replaceChildren(...Object.entries(TABS).map(([id, [name, d]]) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(S.tab === id), onclick: () => (S.tab === id && document.body.dataset.sheet === 'panel' ? sheet(null) : S.openTab(id)) }, icon(d), name, id === 'check' && n > 0 && h('span', { class: 'count' }, n))));
 }
 
 /* ---------- media ---------- */
@@ -64,7 +69,8 @@ function addBroll(m) {
 const usedBy = (id) => [...S.p.main, ...S.p.broll].some((c) => c.mediaId === id) || S.p.music?.mediaId === id;
 function mediaPanel() {
   const all = [...S.media.values()].sort((a, b) => b.added - a.added);
-  return [h('h2', {}, 'Media'), h('p', {}, 'Add your talking clip as footage, then lay b-roll over it.'),
+  return [h('h2', {}, 'Media'), h('p', {}, 'Record yourself or add your talking clip as footage, then lay b-roll over it.'),
+    h('div', { class: 'row' }, button('Record yourself', openRecorder, 'main')),
     dropZone(uploading ? 'Converting your file…' : 'Drop videos, photos or music here, or click to choose', 'video/*,image/*,audio/*', () => {}),
     h('div', { class: 'cards' }, all.map((m) => h('div', { class: 'media' },
       h('div', { class: 'pic', style: m.thumb ? { backgroundImage: `url(/media/${m.thumb})` } : {} }, m.thumb ? '' : 'Audio'),
@@ -83,7 +89,7 @@ function mediaPanel() {
 function thumb(p, t) { const c = h('canvas', { width: 270, height: 480 }), x = c.getContext('2d'); x.scale(0.25, 0.25); drawFrame(x, p, t, () => null, { exporting: true }); return c; }
 function formatsPanel() {
   return [h('h2', {}, 'Formats'), h('p', {}, 'Each one opens as a new reel with a script, graphics and b-roll slots. Swap in your own numbers.'),
-    h('div', { class: 'cards duo' }, TEMPLATES.map((t) => h('button', { type: 'button', class: 'card pick', onclick: act(() => openNew(fromTemplate(t.id))) }, thumb(fromTemplate(t.id), 1.2), t.name, h('small', {}, t.about))),
+    h('div', { class: 'cards duo' }, TEMPLATES.map((t) => h('button', { type: 'button', class: 'card pick', onclick: act(async () => { await openNew(fromTemplate(t.id)); sheet(null); }) }, thumb(fromTemplate(t.id), 1.2), t.name, h('small', {}, t.about))),
       h('button', { type: 'button', class: 'card pick', onclick: act(async () => { await openNew(newProject()); S.openTab('media'); }) }, thumb(newProject(), 0), 'Blank', h('small', {}, 'Start from your own footage.')))];
 }
 
@@ -96,27 +102,22 @@ function graphicsPanel() {
       x.fillStyle = th.bg[1]; x.fillRect(0, 0, 540, c.height); x.scale(0.5, 0.5); drawGraphic(x, th, { ...g, y: hh / 2 + 30 }, 50);
       return h('button', { type: 'button', class: 'card pick', onclick: () => {
         const n = newGraphic(type, structuredClone(G.defaults), { start: S.t, end: S.t + (type === 'text' ? 2.5 : 4) });
-        change((p) => { p.graphics.push(n); }); select(n.id); seek(n.start + 1.9);
+        change((p) => { p.graphics.push(S.p.stage ? place(n, th, S.p.stage) : n); }); select(n.id); seek(n.start + 1.9); S.openSettings();
       } }, c, G.name, h('small', {}, G.hint));
     }))];
 }
 
 /* ---------- subtitles ---------- */
 const style = (k, v, kind = 'edit') => change((p) => { p.captions.style[k] = v; }, { key: 'style' + k, kind });
-let speech = null, busy = '';
+let busy = '';
 async function transcribe() {
   const clips = S.p.main.filter((c) => S.media.get(c.mediaId)?.audio);
-  if (!clips.length) throw new Error('Add footage with sound first, from the Media tab.');
-  const id = S.p.id, words = [];
-  let poll;
-  try {
-    if (!(speech = await api('speech')).ready) poll = setInterval(async () => { try { const s = await api('speech'); busy = s.ready ? 'Listening to your clip…' : `Downloading the speech model: ${Math.round(s.progress * 100)}%`; renderIf('subtitles'); } catch { /* the main request reports errors */ } }, 1000);
-    busy = 'Listening to your clip…'; renderIf('subtitles');
-    for (const c of clips) { const r = await api('transcribe', { method: 'POST', body: { mediaId: c.mediaId, from: c.in, length: c.end - c.start } }); words.push(...r.words.map((w) => ({ ...w, s: w.s + c.start, e: Math.min(c.end, w.e + c.start) }))); }
-  } finally { clearInterval(poll); busy = ''; renderIf('subtitles'); }
+  if (!clips.length) throw new Error('Record yourself or add footage with sound first.');
+  const id = S.p.id; let words;
+  try { words = await listen(clips, (msg) => { busy = msg; renderIf('subtitles'); }); } finally { busy = ''; renderIf('subtitles'); }
   if (S.p.id !== id) return;
   if (!words.length) throw new Error('No speech was found in this clip.');
-  change((p) => { p.captions.words = figures(words.sort((a, b) => a.s - b.s)); });
+  change((p) => { p.captions.words = figures(words); });
   toast(`Added ${S.p.captions.words.length} words. Check names and numbers before you post.`);
 }
 function subtitlesPanel() {
@@ -165,8 +166,8 @@ function ideasPanel() {
   return [h('h2', {}, 'Suggestions'), h('p', {}, S.p.captions.words.length ? 'Based on your subtitles and where the screen sits still.' : 'Add subtitles first. Suggestions come from what you say.'),
     list.length ? h('div', { class: 'cards' }, list.map((s) => h('div', { class: 'card' }, `${time(s.start)}  ${s.kind === 'broll' ? 'B-roll: ' + s.cue : GRAPHICS[s.type].name}`, h('small', {}, s.why), s.kind === 'broll' && h('small', {}, stock(s.cue)),
       h('div', { class: 'row', style: { margin: '10px 0 0' } }, button('Add', () => {
-        const c = s.kind === 'broll' ? newBroll({ cue: s.cue, start: s.start, end: s.end, transition: 'slide' }) : newGraphic(s.type, { ...GRAPHICS[s.type].defaults, ...s.props }, { start: s.start, end: s.end });
-        change((p) => { p[s.kind === 'broll' ? 'broll' : 'graphics'].push(c); }); select(c.id); seek(s.start + 0.6);
+        const c = s.kind === 'broll' ? newBroll({ cue: s.cue, start: s.start, end: s.end, transition: 'slide' }) : place(newGraphic(s.type, { ...GRAPHICS[s.type].defaults, ...s.props }, { start: s.start, end: s.end }), THEMES[S.p.theme], S.p.stage);
+        change((p) => { p[s.kind === 'broll' ? 'broll' : 'graphics'].push(c); }); select(c.id); seek(s.start + 0.6); sheet(null);
       }), button('Show', () => seek(s.start), 'quiet'))))) : S.p.captions.words.length ? h('p', {}, 'Nothing to add right now.') : null];
 }
 function checkPanel() {
@@ -175,6 +176,7 @@ function checkPanel() {
     ...list.toSorted((a, b) => a.ok - b.ok).map((c) => h('div', { class: 'check' }, icon(c.ok ? 'M4 12l5 5L20 6' : 'M12 4v10M12 19v.5', 18, c.ok ? 'var(--accent)' : 'var(--warn)'), h('b', {}, c.title), !c.ok && h('p', {}, c.tip), !c.ok && c.at != null && button(`Go to ${time(c.at)}`, () => seek(c.at + 0.01))))];
 }
 
+export const STAGES = { front: 'Low, in front of you', split: 'Split screen, above you', middle: 'Middle of the screen' };
 const PANELS = { formats: formatsPanel, media: mediaPanel, graphics: graphicsPanel, subtitles: subtitlesPanel, ideas: ideasPanel, check: checkPanel };
 let shown = null;
 function panel() {
@@ -188,7 +190,7 @@ const renderIf = (id) => { if (S.tab === id) panel(); };
 function inspector() {
   if (!S.p) return;
   const f = S.sel && find(S.sel), el = $('#inspector');
-  if (!f) return el.replaceChildren(...reelSettings());
+  if (!f) return el.replaceChildren(...reelSettings().filter(Boolean));
   const { track, clip: c } = f, m = S.media.get(c.mediaId);
   const set = (k, kind = 'edit') => (v) => change(() => { const x = find(S.sel)?.clip; if (x) x[k] = v; }, { key: k + S.sel, kind });
   const prop = (k) => (v) => change(() => { const x = find(S.sel)?.clip; if (x) x.props[k] = v; }, { key: k + S.sel, kind: 'edit' });
@@ -236,6 +238,7 @@ function reelSettings() {
         q.theme = id;
       }) }, c, t.name);
     })),
+    p.main.length > 0 && pick('Where visuals go', p.stage || 'middle', (v) => change((q) => { q.stage = v; q.graphics = q.graphics.map((g) => place(g, THEMES[q.theme], v)); }), STAGES),
     h('h3', {}, 'On every frame'), text('Your handle', p.handle, top('handle'), { placeholder: '@yourname' }), toggle('Progress bar', p.progress, top('progress')),
     toggle('Disclaimer', p.disclaimer.on, (v) => change((q) => { q.disclaimer.on = v; }, { kind: 'edit' })), text('Disclaimer text', p.disclaimer.text, (v) => change((q) => { q.disclaimer.text = v; }, { key: 'disc', kind: 'edit' }))];
 }

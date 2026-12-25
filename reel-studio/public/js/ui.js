@@ -43,6 +43,6 @@ export const toggle = (label, value, set) => h('label', { class: 'toggle' }, h('
 export const button = (label, onclick, cls = '', attrs = {}) => h('button', { type: 'button', class: cls, onclick, ...attrs }, label);
 
 export function dialog(...kids) {
-  const d = $('#dialog'); d.oncancel = null; d.replaceChildren(...kids.flat()); if (!d.open) d.showModal(); return d;
+  const d = $('#dialog'); d.oncancel = null; d.replaceChildren(...kids.flat().filter(Boolean)); if (!d.open) d.showModal(); return d;
 }
 export const closeDialog = () => $('#dialog').close();

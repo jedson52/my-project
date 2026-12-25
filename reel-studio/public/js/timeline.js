@@ -2,12 +2,12 @@ import { S, on, emit, change, select, find } from './store.js';
 import { duration, splitClip, clamp, uid } from './model.js';
 import { chunk } from './words.js';
 import { GRAPHICS } from './graphics.js';
-import { h, $, button, toast } from './ui.js';
+import { h, $, button, toast, act } from './ui.js';
 import { seek } from './player.js';
 
-let zoom = 0, inner, head, lanes; // zoom: pixels per second, 0 = fit
+let zoom = 0, inner, head, lanes, dragging = null; // zoom: pixels per second, 0 = fit
 const MIN = 0.2;
-const px = () => zoom || Math.max(12, ((lanes?.clientWidth || 800) - 40) / duration(S.p));
+const px = () => dragging?.k || zoom || Math.max(12, ((lanes?.clientWidth || 800) - 40) / duration(S.p));
 
 function label(track, c) {
   if (track === 'graphics') return (c.props.title || c.props.label || c.props.text || GRAPHICS[c.type].name).replaceAll('*', '');
@@ -33,11 +33,14 @@ function wave(m, c, width) {
 }
 
 function drag(e, track, c, edge) {
+  // By touch, a first tap selects; only a selected clip drags, so swiping still scrolls the timeline.
+  if (e.pointerType === 'touch' && S.sel !== c.id) return;
   e.preventDefault(); e.stopPropagation(); select(c.id);
   const x0 = e.clientX, k = px(), orig = structuredClone(c), m = S.media.get(c.mediaId), key = 'drag' + uid();
   const speed = c.speed || 1, limit = m && m.kind !== 'image' ? m.duration : Infinity;
   const marks = [0, S.t, ...['main', 'broll', 'graphics'].flatMap((tr) => S.p[tr].filter((o) => o.id !== c.id).flatMap((o) => [o.start, o.end]))];
   const snap = (v) => marks.find((s) => Math.abs(s - v) * k < 7) ?? v;
+  dragging = { k, id: c.id };
   const move = (ev) => {
     const d = (ev.clientX - x0) / k;
     if (Math.abs(ev.clientX - x0) < 3 && !moved) return;
@@ -57,14 +60,14 @@ function drag(e, track, c, edge) {
     }, { key, kind: 'edit' });
   };
   let moved = false;
-  const up = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); if (moved) emit('select'); };
+  const up = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); dragging = null; if (moved) emit('select'); };
   addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
 }
 function clipEl(track, c) {
   const k = px(), w = (c.end - c.start) * k, m = S.media.get(c.mediaId), name = label(track, c);
   return h('div', {
     class: `clip ${track === 'main' ? 'main-c' : track} ${S.sel === c.id ? 'on' : ''} ${track === 'broll' && !c.mediaId ? 'empty' : ''}`, tabindex: 0, role: 'button', 'aria-label': `${name}, ${c.start.toFixed(1)} to ${c.end.toFixed(1)} seconds`, title: name,
-    style: { left: c.start * k + 'px', width: Math.max(4, w - 1) + 'px' }, onpointerdown: (e) => { e.currentTarget.focus({ preventScroll: true }); drag(e, track, c); }, onfocus: () => select(c.id),
+    style: { left: c.start * k + 'px', width: Math.max(4, w - 1) + 'px' }, onpointerdown: (e) => { if (e.pointerType !== 'touch') e.currentTarget.focus({ preventScroll: true }); drag(e, track, c); }, onclick: () => select(c.id), onfocus: () => select(c.id),
   }, track === 'main' && m?.peaks && wave(m, c, w), h('span', {}, name), h('i', { onpointerdown: (e) => drag(e, track, c, 'l') }), h('i', { onpointerdown: (e) => drag(e, track, c, 'r') }));
 }
 
@@ -81,7 +84,7 @@ export function render() {
   inner = h('div', { class: 'inner' }); lanes = h('div', { class: 'lanes' }, inner);
   $('#timeline').replaceChildren(
     h('div', { class: 'tools' },
-      button('Split', split, '', { title: 'Split the selected clip at the playhead (S)' }), button('Duplicate', duplicate, '', { title: 'Ctrl or Cmd + D' }), button('Delete', del, '', { title: 'Delete key' }),
+      button('Split', split, '', { title: 'Split the selected clip at the playhead (S)' }), button('Duplicate', duplicate, '', { title: 'Ctrl or Cmd + D' }), button('Delete', del, '', { title: 'Delete key' }), button(S.sel ? 'Edit' : 'Reel settings', () => S.openSettings(), 'phone'), button('Save cover', act(async () => (await import('./export.js')).cover()), 'phone'),
       h('label', {}, 'Zoom', h('input', { type: 'range', min: 0, max: 160, step: 4, value: zoom, oninput: (e) => { zoom = +e.target.value; draw(); } }))),
     h('div', { class: 'scroll' }, names, lanes));
   draw(); lanes.scrollLeft = keep;
@@ -128,7 +131,10 @@ export function duplicate() {
   S.sel = c.id; change((p) => { p[f.track].push(c); });
 }
 on((k) => {
-  if (k === 'time') tick(); else if (['all', 'edit', 'select', 'media'].includes(k)) {
+  if (k === 'time') tick(); else if (k === 'edit' && dragging) {
+    const el = $('#timeline .clip.on'), c = find(dragging.id)?.clip;
+    if (el && c) { el.style.left = c.start * dragging.k + 'px'; el.style.width = Math.max(4, (c.end - c.start) * dragging.k - 1) + 'px'; }
+  } else if (['all', 'edit', 'select', 'media'].includes(k)) {
     const had = document.activeElement?.closest('.clip'); render();
     if (had && S.sel) $('#timeline .clip.on')?.focus({ preventScroll: true });
   }

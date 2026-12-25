@@ -3,17 +3,19 @@ import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fsp from 'node:fs/promises';
 import http from 'node:http';
+import https from 'node:https';
 import os from 'node:os';
 import path from 'node:path';
 
 const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'reel-test-'));
-process.env.REEL_DATA = dir; process.env.PORT = '0';
+process.env.REEL_DATA = dir; process.env.PORT = '0'; process.env.PHONE_PORT = '0';
 const { server } = await import('../server/index.js');
 const { cancelAll } = await import('../server/render.js');
 const { run } = await import('../server/ffmpeg.js');
 if (!server.listening) await new Promise((r) => server.once('listening', r));
 const base = `http://127.0.0.1:${server.address().port}`;
-after(async () => { await cancelAll(); server.closeAllConnections(); server.close(); await fsp.rm(dir, { recursive: true, force: true }); });
+const phone = await import('../server/phone.js');
+after(async () => { await cancelAll(); await phone.stop(); server.closeAllConnections(); server.close(); await fsp.rm(dir, { recursive: true, force: true }); });
 const api = async (p, method = 'GET', body) => { const r = await fetch(base + p, { method, body }); return [r.status, await r.json()]; };
 const make = async (name, args) => { const f = path.join(dir, name); await run([...args, f]); return fsp.readFile(f); };
 
@@ -56,4 +58,38 @@ test('projects save and load', async () => {
   assert.equal((await api('/api/projects/abcd', 'PUT', '{"id":"abcd","name":"Hi"}'))[0], 200);
   assert.equal((await api('/api/projects/abcd'))[1].name, 'Hi'); assert.equal((await api('/api/projects'))[1].length, 1);
   assert.equal((await api('/api/projects/none'))[0], 404);
+});
+test('an older copy cannot overwrite a newer one', async () => {
+  const put = (rev, name) => api('/api/projects/sync', 'PUT', JSON.stringify({ id: 'sync', rev, name }));
+  assert.equal((await put(0, 'a'))[1].rev, 1); assert.equal((await put(1, 'b'))[1].rev, 2);
+  assert.equal((await put(1, 'stale'))[0], 409); assert.equal((await api('/api/projects/sync'))[1].name, 'b');
+  const both = await Promise.all([put(2, 'x'), put(2, 'y')]);
+  assert.deepEqual(both.map(([c]) => c).sort(), [200, 409]);
+  assert.equal((await api('/api/projects/sync/rev'))[1].rev, 3);
+});
+test('phone access needs the paired key and ends when switched off', async () => {
+  const [code, st] = await api('/api/phone', 'POST');
+  if (code === 409) return; // no network on this machine
+  const url = new URL(st.urls[0]), go = (p, headers = {}, method = 'GET') => new Promise((ok, no) => https.request({ host: '127.0.0.1', port: url.port, path: p, method, headers: { host: url.host, ...headers }, rejectUnauthorized: false, agent: false }, (r) => { r.resume(); ok(r); }).on('error', no).end());
+  assert.match(st.qr, /<svg/);
+  assert.equal((await go('/api/projects')).statusCode, 401); assert.equal((await go('/')).statusCode, 401);
+  assert.equal((await go('/pair?key=wrong')).statusCode, 403);
+  const paired = await go(url.pathname + url.search), cookie = paired.headers['set-cookie'][0].split(';')[0];
+  assert.match(paired.headers['set-cookie'][0], /HttpOnly; Secure/);
+  assert.equal((await go('/api/projects', { cookie })).statusCode, 200);
+  assert.equal((await go('/api/projects', { cookie, host: 'evil.example' })).statusCode, 403);
+  assert.equal((await go('/api/projects', { cookie, origin: 'https://evil.example' })).statusCode, 403);
+  assert.equal((await go('/api/phone', { cookie })).statusCode, 404, 'a phone cannot hand out access');
+  await api('/api/phone', 'DELETE'); await assert.rejects(go('/api/projects', { cookie }));
+  const again = (await api('/api/phone', 'POST'))[1]; assert.notEqual(new URL(again.urls[0]).search, url.search);
+});
+test('recordings without a length, and iPhone HDR, are converted', async () => {
+  const webm = await make('p.webm', ['-f', 'lavfi', '-i', 'testsrc=s=360x640:r=30:d=1.5', '-c:v', 'libvpx', '-deadline', 'realtime', '-live', '1', '-f', 'webm']);
+  const [, m] = await api('/api/media?name=rec.webm', 'POST', webm);
+  assert.ok(Math.abs(m.duration - 1.5) < 0.1, `length ${m.duration}`); assert.ok(m.small);
+  const hlg = await make('h.mp4', ['-f', 'lavfi', '-i', 'color=0x808080:s=360x640:r=30:d=0.5', '-pix_fmt', 'yuv420p10le', '-c:v', 'libx264', '-color_primaries', 'bt2020', '-color_trc', 'arib-std-b67', '-colorspace', 'bt2020nc']);
+  const [code, h] = await api('/api/media?name=h.mp4', 'POST', hlg);
+  assert.equal(code, 200, h.error);
+  const { log } = await run(['-i', path.join(dir, 'media', h.file)], { allowFail: true });
+  assert.match(log, /Video: h264/); assert.doesNotMatch(log, /arib-std-b67|yuv420p10/);
 });

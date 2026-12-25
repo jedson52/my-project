@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { compound, tighten, newProject, newMain, newGraphic, parseItems, fmt, splitClip, duration } from '../public/js/model.js';
-import { figures, chunk, spread, retext, toSrt, fromSrt } from '../public/js/words.js';
+import { figures, chunk, spread, retext, toSrt, fromSrt, useTake } from '../public/js/words.js';
 import { TEMPLATES, fromTemplate } from '../public/js/templates.js';
 import { check, suggest, parseFigure } from '../public/js/advice.js';
 import { audioArgs } from '../server/render.js';
@@ -108,4 +108,31 @@ test('audio graph handles each mix', () => {
   const v = { file: 'a', clip: { start: 0, end: 2, in: 0, volume: 1 } };
   assert.match(audioArgs([v], { file: 'm', volume: 0.2, duck: true }, 5).at(-1), /sidechaincompress/);
   assert.match(audioArgs([v, v], null, 5).at(-1), /amix=inputs=2/);
+});
+test('visuals follow the voice when a script is read at a different pace', () => {
+  const p = fromTemplate('system'), was = duration(p);
+  // Read 30% slower, starting 2 s in, with an ad-lib, and "for" heard as "four".
+  const heard = p.captions.words.map((w) => ({ w: w.w, s: w.s * 1.3 + 2, e: w.e * 1.3 + 2 }));
+  heard.splice(5, 0, { w: 'um', s: heard[5].s - 0.05, e: heard[5].s });
+  const r = useTake(p, { id: 'm', duration: was * 1.3 + 6 }, heard), q = r.project;
+  assert.ok(r.matched > 0.9); assert.equal(q.graphics.length, p.graphics.length); assert.equal(q.graphics[0].start, 0);
+  assert.ok(Math.abs(q.main[0].in - (heard[0].s - 0.25)) < 1e-9); assert.ok(duration(q) < was * 1.3 + 1.5, 'dead air trimmed');
+  // Each graphic must appear at the first word of its own line.
+  p.graphics.forEach((g, i) => {
+    if (!i) return;
+    const k = p.captions.words.findIndex((w) => w.s >= g.start - 0.01), at = heard[k + (k >= 5 ? 1 : 0)].s - q.main[0].in;
+    assert.ok(Math.abs(q.graphics[i].start - at) < 0.4, `${g.type}: ${q.graphics[i].start} vs ${at}`);
+  });
+  assert.ok(q.graphics.every((g) => g.end <= q.main[0].end + 1e-9));
+});
+test('a take that ignores the script still gets visuals; a silent one keeps timing', () => {
+  const p = fromTemplate('versus'), was = duration(p);
+  const r = useTake(p, { id: 'm', duration: 10 }, spread('completely unrelated talk about gardening', 0.25, 9.4));
+  assert.ok(r.matched < 0.35); assert.equal(r.project.graphics.length, p.graphics.length); assert.ok(r.project.graphics.every((g) => g.end <= 10.001));
+  assert.equal(duration(useTake(p, { id: 'm', duration: 5 }, []).project), was);
+});
+test('skipped lines drop their visuals', () => {
+  const p = fromTemplate('system'), w = p.captions.words, cut = w.filter((x) => x.s < 6.3 || x.s > 9.4);
+  const heard = cut.map((x) => (x.s > 9.4 ? { ...x, s: x.s - 3, e: x.e - 3 } : x));
+  assert.ok(!useTake(p, { id: 'm', duration: 40 }, heard).project.graphics.some((g) => g.type === 'stat'));
 });

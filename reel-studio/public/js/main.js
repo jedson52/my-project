@@ -7,14 +7,27 @@ import { h, $, button, act, toast, time, dialog, closeDialog } from './ui.js';
 import { play, pause, seek, redraw } from './player.js';
 import { split, del, duplicate } from './timeline.js';
 import { exportDialog, cover } from './export.js';
-import './panels.js';
+import { sheet } from './panels.js';
+import { openRecorder } from './record.js';
+import { poll } from './store.js';
 
 function header() {
-  $('#top').replaceChildren(
+  $('#top').replaceChildren(...[
     h('input', { value: S.p.name, 'aria-label': 'Reel name', oninput: (e) => change((p) => { p.name = e.target.value; }, { key: 'name', kind: 'edit' }) }),
-    button('My reels', act(library), 'quiet'), h('span', { class: 'saved', id: 'saved' }), h('span', { class: 'grow' }),
-    button('Undo', undo, 'quiet', { id: 'undo', disabled: !canUndo() }), button('Redo', redo, 'quiet', { id: 'redo', disabled: !canRedo() }),
-    button('Export reel', exportDialog, 'main'));
+    button('My reels', act(library), 'quiet'), !onPhone && button('Use on phone', act(phoneDialog), 'quiet wide'), h('span', { class: 'saved', id: 'saved' }), h('span', { class: 'grow' }),
+    button('Undo', undo, 'quiet', { id: 'undo', disabled: !canUndo() }), button('Redo', redo, 'quiet wide', { id: 'redo', disabled: !canRedo() }),
+    button('Export', exportDialog, 'main')].filter(Boolean));
+}
+const onPhone = location.protocol === 'https:';
+async function phoneDialog() {
+  const st = await api('phone', { method: 'POST' });
+  const qr = h('div', { class: 'qr' }); qr.innerHTML = st.qr;
+  dialog(h('h2', {}, 'Use Reel Studio on your phone'), qr,
+    h('ol', {}, h('li', {}, 'Put your phone on the same Wi-Fi as this computer.'), h('li', {}, 'Scan the code with your phone camera.'),
+      h('li', {}, 'Your phone will warn that the connection is not private, because the page comes from your own computer. On iPhone choose Show Details, then visit this website. On Android choose Advanced, then Proceed.')),
+    h('p', {}, 'Keep this computer awake while you use your phone. Only share this code with people you trust: it opens all your reels.'),
+    st.urls.length > 1 && h('details', {}, h('summary', {}, "Doesn't open?"), h('p', {}, 'Allow Node.js through your firewall if asked, or type one of these addresses instead:'), st.urls.slice(1).map((u) => h('p', { class: 'addr' }, u))),
+    h('div', { class: 'row' }, button('Turn off phone access', act(async () => { await api('phone', { method: 'DELETE' }); closeDialog(); toast('Phone access is off. Phones need to scan a new code.'); }), 'quiet danger'), button('Done', closeDialog, 'main')));
 }
 async function library() {
   await flush();
@@ -27,8 +40,8 @@ async function library() {
     }), 'quiet danger'), button('Make a copy', act(async () => { const c = structuredClone(S.p); c.id = uid(); c.name += ' copy'; closeDialog(); await openNew(c); })), button('Close', closeDialog)));
 }
 function transport() {
-  $('#transport').replaceChildren(button('Start', () => seek(0), 'quiet'), button(S.playing ? 'Pause' : 'Play', () => (S.playing ? pause() : play()), 'main', { style: { minWidth: '76px' }, title: 'Space' }), h('output', { id: 'clock' }),
-    button('Guides', () => { S.guides = !S.guides; transport(); redraw(); }, '', { 'aria-pressed': String(S.guides), title: "Shade the areas Instagram's own buttons and text can cover" }), button('Save cover', act(cover), 'quiet', { title: 'Save this frame as a PNG' }));
+  $('#transport').replaceChildren(button('Record', openRecorder, 'rec', { title: 'Film yourself with the script and visuals on screen' }), button('Start', () => seek(0), 'quiet wide'), button(S.playing ? 'Pause' : 'Play', () => (S.playing ? pause() : play()), 'main', { style: { minWidth: '76px' }, title: 'Space' }), h('output', { id: 'clock' }),
+    button('Guides', () => { S.guides = !S.guides; transport(); redraw(); }, '', { 'aria-pressed': String(S.guides), title: "Shade the areas Instagram's own buttons and text can cover" }), button('Save cover', act(cover), 'quiet wide', { title: 'Save this frame as a PNG' }));
   clock();
 }
 const clock = () => { const c = $('#clock'); if (c) c.textContent = `${time(S.t)} / ${time(duration(S.p))}`; };
@@ -38,7 +51,9 @@ on((k) => {
   if (k === 'all' || k === 'edit') { $('#undo').disabled = !canUndo(); $('#redo').disabled = !canRedo(); const n = $('#top input'); if (n !== document.activeElement) n.value = S.p.name; }
   if (k === 'playing') transport();
   if (k === 'time') clock();
-  const s = $('#saved'); if (s) { if (k === 'saving') s.textContent = 'Saving…'; if (k === 'saved') s.textContent = 'Saved'; if (k === 'unsaved') s.textContent = 'Not saved. Is Reel Studio still running?'; }
+  if (k === 'clash') toast('This reel was changed on your other device, so the newer version is open. Undo brings yours back.');
+  if (k === 'synced') toast('Updated from your other device.');
+  const s = $('#saved'); if (s) { if (k === 'saving') s.textContent = 'Saving…'; if (k === 'saved') s.textContent = 'Saved'; if (k === 'unsaved') s.textContent = 'Not saved. Is Reel Studio still running?'; s.classList.toggle('alert', k === 'unsaved' || (k !== 'saved' && s.classList.contains('alert'))); }
 });
 
 // Click a graphic or clip in the preview to select it; drag graphics and subtitles up or down.
@@ -77,6 +92,9 @@ addEventListener('keydown', (e) => {
 addEventListener('beforeunload', (e) => { if (unsaved()) { flush(); e.preventDefault(); } });
 // A file dropped outside a drop zone would otherwise replace the page.
 for (const ev of ['dragover', 'drop']) addEventListener(ev, (e) => e.preventDefault());
+
+setInterval(() => poll().catch(() => {}), 4000);
+$('#close-sheet').onclick = () => sheet(null);
 
 try {
   // Canvas text needs its fonts loaded before the first measurement.

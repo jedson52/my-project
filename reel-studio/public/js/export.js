@@ -1,7 +1,7 @@
 import { S, api, flush } from './store.js';
 import { duration, FPS, W, H } from './model.js';
 import { drawFrame } from './compositor.js';
-import { pause, url } from './player.js';
+import { pause, url, touch } from './player.js';
 import { check } from './advice.js';
 import { h, button, dialog, closeDialog, toast, act } from './ui.js';
 import { heightOf } from './panels.js';
@@ -26,7 +26,11 @@ async function run() {
   const ac = new AbortController(), bar = h('progress', { max: 1, value: 0 }), msg = h('p', {}, 'Preparing your clips…');
   const d = dialog(h('h2', {}, 'Exporting'), msg, bar, h('div', { class: 'row' }, button('Stop', () => ac.abort())));
   d.oncancel = (e) => { e.preventDefault(); ac.abort(); };
-  let job;
+  let job, lock;
+  S.busy = true;
+  // Not awaited: some browsers leave this request hanging, and the export must not wait for it.
+  let over = false;
+  navigator.wakeLock?.request('screen').then((l) => { if (over) l.release(); else lock = l; }, () => {});
   try {
     await flush();
     const p = structuredClone(S.p), media = new Map(S.media), total = duration(p), n = Math.max(1, Math.round(total * FPS)), started = performance.now();
@@ -64,14 +68,26 @@ async function run() {
     msg.textContent = 'Mixing sound…';
     const out = await api(`render/${job.id}/finish`, { method: 'POST', signal: ac.signal });
     job = null; bar.value = 1;
-    d.oncancel = null; save(out.url, out.file);
+    d.oncancel = null;
+    if (touch) return await phoneDone(out);
+    save(out.url, out.file);
     dialog(h('h2', {}, 'Your reel is ready'), h('p', {}, `${out.file}, ${(out.bytes / 1e6).toFixed(1)} MB. If the download didn't start, use the link.`), h('a', { href: out.url, download: out.file }, 'Download the MP4'),
       h('div', { class: 'row' }, button('Save cover image', act(cover)), button('Done', closeDialog, 'main')));
   } catch (e) {
     if (job) api('render/' + job.id, { method: 'DELETE' }).catch(() => {});
     closeDialog();
     if (ac.signal.aborted) toast('Export stopped.'); else throw e;
-  }
+  } finally { S.busy = false; over = true; lock?.release(); }
+}
+
+/** Phones save video through the share sheet, which needs the whole file and a fresh tap. */
+async function phoneDone(out) {
+  const b = await (await fetch(out.url)).blob(), file = new File([b], out.file, { type: 'video/mp4' }), src = URL.createObjectURL(b);
+  const share = navigator.canShare?.({ files: [file] });
+  dialog(h('h2', {}, 'Your reel is ready'), h('video', { src, controls: true, playsinline: true }),
+    h('p', {}, share ? 'Tap Save or share, then Save Video, or send it straight to Instagram.' : "Tap Download. The reel is also in your computer's exports folder."),
+    h('div', { class: 'row' }, button('Done', () => { closeDialog(); URL.revokeObjectURL(src); }, 'quiet'),
+      share ? button('Save or share', act(() => navigator.share({ files: [file] }).catch((e) => { if (e.name !== 'AbortError') throw e; })), 'main') : button('Download', () => save(src, out.file), 'main')));
 }
 
 /** The frame under the playhead, as a PNG for the reel cover. */
