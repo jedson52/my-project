@@ -4,6 +4,20 @@ import { spread } from './words.js';
 
 export const TEMPLATES = [
   {
+    id: 'system', name: 'Nobody shows you how', theme: 'midnight', caption: 'highlight',
+    about: 'Name the gap, reveal one system part by part, save the best for last, then ask for a comment.',
+    beats: [
+      { len: 3, say: 'Everyone tells you to automate your money.', g: ['text', { text: 'Everyone says *automate your money*', size: 104 }] },
+      { len: 3.4, say: 'But nobody shows you how. So here is every step.', broll: 'person confused at laptop', g: ['text', { text: 'Nobody shows you *how*', size: 112 }] },
+      { len: 3, say: 'It is one system with four transfers.', g: ['stat', { label: 'One payday system', value: 4, prefix: '', suffix: ' transfers', decimals: 0, note: '' }] },
+      { len: 10.4, say: 'The first pays your bills. The second fills your emergency fund. The third goes to investing. And the last one is yours to spend, guilt free.', g: ['list', { title: 'Every payday', items: 'Bills account\nEmergency fund\nInvesting\nFun money', mark: 'number', every: 2.5 }] },
+      { len: 3.8, say: 'But here is the best part. The third one keeps growing.', broll: 'phone notification close up' },
+      { len: 5.6, say: '$200 a month at 7% is about $104,000 in 20 years. You put in $48,000.', g: ['growth', { title: '$200 a month at 7%', monthly: 200, start: 0, rate: 7, years: 20, delay: 0, age: 0 }] },
+      { len: 3.4, say: 'Setup takes one evening in your banking app.', broll: 'banking app on phone' },
+      { len: 3.6, say: 'Follow and comment PLAN, and I will send you the checklist.', g: ['text', { text: 'Comment *PLAN*', size: 132 }] },
+    ],
+  },
+  {
     id: 'waiting', name: 'Cost of waiting', theme: 'midnight', caption: 'highlight',
     about: 'Hook with a loss, prove it with a curve, end on one small action.',
     beats: [

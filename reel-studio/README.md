@@ -16,7 +16,7 @@ Then open http://localhost:4400 in Chrome, Edge, Safari or Firefox. If you have 
 
 ## Make a reel
 
-1. **Formats**: open a format (Cost of waiting, This vs that, Three steps, Budget breakdown, Myth check) or start blank.
+1. **Formats**: open a format (Nobody shows you how, Cost of waiting, This vs that, Three steps, Budget breakdown, Myth check) or start blank.
 2. **Media**: drop in your talking clip and press **Footage**. Add b-roll clips, photos and music the same way.
 3. **Subtitles**: press **Transcribe footage**, fix any words, pick a style. **Cut pauses** removes silences and keeps everything in sync.
 4. **Suggestions**: adds graphics for figures you mention, and b-roll where the screen sits still.

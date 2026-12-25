@@ -50,6 +50,7 @@ test('figures quoted in templates are right', () => {
   const a = compound({ monthly: 500, rate: 7, years: 40 }).at(-1), b = compound({ monthly: 500, rate: 7, years: 40, delay: 10 }).at(-1);
   assert.equal((a / 1e6).toFixed(1), '1.3'); assert.equal(Math.round(b / a * 100), 46); assert.ok(a - b >= 700000);
   assert.equal(Math.round(compound({ monthly: 50, rate: 7, years: 30 }).at(-1) / 1000), 61);
+  assert.equal(Math.round(compound({ monthly: 200, rate: 7, years: 20 }).at(-1) / 1000), 104);
 });
 test('chunks break at sentences, pauses and length', () => {
   assert.deepEqual(chunk(W('One two. Three four five six'), 3).map((c) => c.words.length), [2, 3, 1]);
