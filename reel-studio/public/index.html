@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reel Studio</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect x='7' y='2' width='18' height='28' rx='4' fill='%234be3a0'/><path d='M11 21l4-5 3 3 4-7' stroke='%2306251a' stroke-width='2.5' fill='none'/></svg>">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header id="top"></header>
+<nav id="tabs" role="tablist" aria-label="Tools"></nav>
+<section id="panel" aria-label="Tool panel"></section>
+<main id="stage"><div id="frame"><canvas id="view" width="1080" height="1920" aria-label="Reel preview"></canvas></div><div id="transport"></div></main>
+<aside id="inspector" aria-label="Settings"></aside>
+<section id="timeline" aria-label="Timeline"></section>
+<div id="toast" role="status" aria-live="polite"></div>
+<dialog id="dialog"></dialog>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

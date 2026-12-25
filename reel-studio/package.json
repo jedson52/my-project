@@ -1,0 +1,25 @@
+{
+  "name": "reel-studio",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Local editor for finance reels: infographics, customizable subtitles and b-roll.",
+  "engines": {
+    "node": ">=20.11"
+  },
+  "scripts": {
+    "start": "node server/index.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "@fontsource/anton": "^5.3.1",
+    "@fontsource/bebas-neue": "^5.3.1",
+    "@fontsource/inter": "^5.3.2",
+    "@fontsource/montserrat": "^5.3.1",
+    "@fontsource/poppins": "^5.3.1",
+    "sherpa-onnx-node": "^2.0.4"
+  },
+  "optionalDependencies": {
+    "@ffmpeg-installer/ffmpeg": "^1.1.0"
+  }
+}
