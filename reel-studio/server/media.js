@@ -27,7 +27,7 @@ export async function get(id) {
 export async function remove(id) {
   const m = await get(id);
   if (!m) return;
-  for (const f of [m.file, m.small, m.thumb, id + '.json']) if (f) await fsp.rm(path.join(DIR, f), { force: true });
+  for (const f of [m.file, m.small, m.thumb, id + '.mouth', id + '.json']) if (f) await fsp.rm(path.join(DIR, f), { force: true });
 }
 
 async function probe(file) {

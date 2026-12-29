@@ -26,6 +26,14 @@ Your computer does the heavy work, so keep it awake with Reel Studio running. Re
 
 Pick a format, edit its script, then press **Record**. The script scrolls while you talk and the visuals appear in front of you, or above you in a split screen. Afterwards the app trims the ends, adds subtitles and moves each visual to the moment you said its line. Only the camera is recorded, so you can still change every visual. **Use camera app** films with your phone's own camera for the best quality.
 
+## Use an avatar instead of your face
+
+1. Open **Avatar** and pick a character: Sol, Remy, Noor or Kit. Change the hair, skin, outfit, beard and glasses to make it yours.
+2. Press **Record your voice**, or drop in a voice memo. Your camera stays off.
+3. The avatar speaks your recording, subtitles are added and each visual moves to its line. When a visual appears, the avatar moves to the lower half.
+
+New reels start with the character you used last. Lip movement comes from the sound itself, on your computer, so it costs nothing per reel and works in any language.
+
 ## Make a reel
 
 1. **Formats**: open a format (Nobody shows you how, Cost of waiting, This vs that, Three steps, Budget breakdown, Myth check) or start blank.
@@ -45,4 +53,4 @@ Keys: Space plays, S splits, Delete removes, arrow keys step one frame (Shift: o
 
 ## For developers
 
-`npm test` runs the logic and server tests. There is no build step: `public/js/compositor.js` draws every frame for both preview and export, `public/js/graphics.js` holds the infographics, and `server/` handles files, speech and encoding. Settings: `PORT`, `PHONE_PORT`, `REEL_DATA`, `FFMPEG_PATH`.
+`npm test` runs the logic and server tests. There is no build step: `public/js/compositor.js` draws every frame for both preview and export, `public/js/graphics.js` holds the infographics, `public/js/avatar.js` draws the presenter from the mouth data made in `server/mouth.js`, and `server/` handles files, speech and encoding. Settings: `PORT`, `PHONE_PORT`, `REEL_DATA`, `FFMPEG_PATH`.

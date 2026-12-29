@@ -1,7 +1,8 @@
 // Preview playback: one media element per clip, kept in step with a single clock.
-import { S, on, emit } from './store.js';
+import { S, on, emit, api } from './store.js';
 import { duration, clamp } from './model.js';
 import { drawFrame } from './compositor.js';
+import { voices } from './avatar.js';
 import { $ } from './ui.js';
 
 const els = new Map(); // clip id → element
@@ -64,6 +65,21 @@ function sync() {
   for (const k of els.keys()) if (!want.has(k)) drop(k);
 }
 
+/** Fetch mouth movement for the voice-only recordings in a reel. Resolves once all of it is ready. */
+export function loadVoices(p) {
+  if (!p.avatar) return Promise.resolve();
+  const ids = new Set(p.main.filter((c) => S.media.get(c.mediaId)?.kind === 'audio').map((c) => c.mediaId));
+  return Promise.all([...ids].map((id) => {
+    if (voices.get(id)?.length) return null;
+    if (!loading.has(id)) {
+      if (!voices.has(id)) voices.set(id, []); // shows the avatar at rest meanwhile
+      loading.set(id, api(`media/${id}/mouth`).then((f) => { voices.set(id, f); redraw(); }).finally(() => loading.delete(id)));
+    }
+    return loading.get(id);
+  }));
+}
+const loading = new Map();
+
 export function source(clip) {
   const el = els.get(clip.id) || els.get(keyOf(clip));
   if (!el) return null;
@@ -90,4 +106,4 @@ export function play() {
 export function pause() { if (!S.playing) return; S.playing = false; emit('playing'); redraw(); }
 export function seek(t) { S.t = clamp(t, 0, Math.max(0, duration(S.p) - 0.01)); t0 = S.t; wall = performance.now(); redraw(); }
 
-on((k) => { if (['all', 'edit', 'open', 'media'].includes(k) && S.p) { if (S.t > duration(S.p)) seek(duration(S.p)); redraw(); } });
+on((k) => { if (['all', 'edit', 'open', 'media'].includes(k) && S.p) { loadVoices(S.p).catch((e) => console.error(e)); if (S.t > duration(S.p)) seek(duration(S.p)); redraw(); } });

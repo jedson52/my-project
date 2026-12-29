@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import * as media from './media.js';
+import { mouth } from './mouth.js';
 import * as asr from './transcribe.js';
 import * as render from './render.js';
 import * as phone from './phone.js';
@@ -82,8 +83,13 @@ async function route(req, res, local) {
     if (req.method === 'POST') return send(res, await phone.start(+(process.env.PHONE_PORT ?? PORT + 1)));
     if (req.method === 'DELETE') return send(res, await phone.stop());
   }
-  if (is('GET', 'media')) return send(res, await media.list());
   if (is('POST', 'media')) return send(res, await media.add(req, url.searchParams.get('name') || 'file'));
+  if (is('GET', 'media') && sub === 'mouth') {
+    const m = await media.get(id);
+    if (!m?.audio) throw fail('That file has no sound.', 404);
+    return send(res, await mouth(m));
+  }
+  if (is('GET', 'media')) return send(res, await media.list());
   if (is('DELETE', 'media')) { await media.remove(id); return send(res, { ok: true }); }
   if (is('GET', 'speech')) return send(res, asr.status());
   if (is('POST', 'transcribe')) {

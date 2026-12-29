@@ -1,3 +1,5 @@
+import { analyse } from '../server/mouth.js';
+import { mouthAt } from '../public/js/avatar.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { compound, tighten, newProject, newMain, newGraphic, parseItems, fmt, splitClip, duration } from '../public/js/model.js';
@@ -153,4 +155,25 @@ test('transcribing imported footage lines the visuals up, and leaves them alone 
   const other = useWords(p, spread('completely unrelated talk about gardening', 1, 9)).project;
   assert.deepEqual(other.graphics, p.graphics); assert.equal(other.captions.words[0].w, 'completely');
   assert.deepEqual(useWords({ ...p, captions: { ...p.captions, words: [] } }, heard).project.graphics, p.graphics);
+});
+
+// A buzzing voice shaped by two resonances, which is what tells vowels apart.
+const vowel = (f1, f2, secs = 0.6) => Float32Array.from({ length: 16000 * secs }, (_, i) => {
+  let v = 0; for (let h = 1; h * 120 < 4000; h++) { const f = h * 120; v += Math.sin(2 * Math.PI * f * i / 16000) * (1 / (1 + ((f - f1) / 90) ** 2) + 0.5 / (1 + ((f - f2) / 120) ** 2)); }
+  return v * 0.15;
+});
+test('the mouth opens for "ah", spreads for "ee", rounds for "oo" and closes in silence', () => {
+  const gap = new Float32Array(8000), parts = [vowel(750, 1200), gap, vowel(300, 2400), gap, vowel(320, 850), gap];
+  const all = new Float32Array(parts.reduce((n, p) => n + p.length, 0)); let at = 0; for (const p of parts) { all.set(p, at); at += p.length; }
+  const m = analyse(all), mid = (s) => mouthAt(m, s), ah = mid(0.3), ee = mid(1.4), oo = mid(2.5);
+  assert.ok(ah.open > ee.open && ah.open > oo.open, `ah ${ah.open} ee ${ee.open} oo ${oo.open}`);
+  assert.ok(ee.shape > 0.4 && oo.shape < 0, `ee ${ee.shape} oo ${oo.shape}`);
+  assert.ok(mid(0.95).open < 0.03 && mid(3.1).open < 0.03);
+  assert.equal(mouthAt(m, 99).open, 0); assert.equal(mouthAt([], 0).open, 0);
+});
+test('mouth movement does not depend on how loud the recording is, and noise alone stays shut', () => {
+  const v = vowel(750, 1200), quiet = v.map((x) => x * 0.1);
+  assert.ok(Math.abs(mouthAt(analyse(v), 0.3).open - mouthAt(analyse(quiet), 0.3).open) < 0.05);
+  const hum = Float32Array.from({ length: 16000 }, (_, i) => Math.sin(i * 0.37) * 0.0003);
+  assert.ok(Math.max(...analyse(hum).filter((_, i) => i % 4 === 0)) < 5);
 });

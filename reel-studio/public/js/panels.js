@@ -1,5 +1,5 @@
 // Left-hand tool panels and the right-hand settings for whatever is selected.
-import { S, on, change, select, find, api, openNew, emit } from './store.js';
+import { S, on, change, setAvatar, select, find, api, openNew, emit } from './store.js';
 import { THEMES, FONTS, CAPTION_PRESETS, captionStyle, LAYOUTS, MOTIONS, TRANSITIONS, newBroll, newMain, newGraphic, newProject, duration, tighten, clamp, W, H } from './model.js';
 import { chunk, useWords, retext, spread, toSrt, fromSrt } from './words.js';
 import { GRAPHICS, graphicHeight, drawGraphic, place } from './graphics.js';
@@ -7,13 +7,15 @@ import { TEMPLATES, fromTemplate } from './templates.js';
 import { check, suggest } from './advice.js';
 import { drawFrame } from './compositor.js';
 import { seek } from './player.js';
+import { PRESETS, HAIR, BEARDS, TOPS, GLASSES, newAvatar, drawAvatar } from './avatar.js';
 import { listen } from './speech.js';
-import { openRecorder } from './record.js';
+import { openRecorder, addTake } from './record.js';
 import { h, $, button, act, toast, text, area, number, color, range, pick, toggle, time } from './ui.js';
 
 export const heightOf = (g) => graphicHeight(g, THEMES[S.p.theme]);
 const TABS = {
   formats: ['Formats', 'M4 4h7v7H4zM13 4h7v4h-7zM13 11h7v9h-7zM4 14h7v6H4z'], media: ['Media', 'M4 5h16v14H4zM10 9l5 3-5 3z'],
+  avatar: ['Avatar', 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0'],
   graphics: ['Infographics', 'M5 20V11M12 20V4M19 20v-6'], subtitles: ['Subtitles', 'M4 5h16v14H4zM7 15h6M15 15h2M7 11h3M12 11h5'],
   ideas: ['Suggestions', 'M9 18h6M10 21h4M12 3a6 6 0 0 0-3 11v1h6v-1a6 6 0 0 0-3-11z'], check: ['Reel check', 'M4 12l5 5L20 6'],
 };
@@ -70,7 +72,7 @@ const usedBy = (id) => [...S.p.main, ...S.p.broll].some((c) => c.mediaId === id)
 function mediaPanel() {
   const all = [...S.media.values()].sort((a, b) => b.added - a.added);
   return [h('h2', {}, 'Media'), h('p', {}, 'Record yourself or add your talking clip as footage, then lay b-roll over it.'),
-    h('div', { class: 'row' }, button('Record yourself', openRecorder, 'main')),
+    h('div', { class: 'row' }, button('Record yourself', () => openRecorder(false), 'main'), button('Record voice only', () => { if (!S.p.avatar) setAvatar(newAvatar()); openRecorder(true); })),
     dropZone(uploading ? 'Converting your file…' : 'Drop videos, photos or music here, or click to choose', 'video/*,image/*,audio/*', () => {}),
     h('div', { class: 'cards' }, all.map((m) => h('div', { class: 'media' },
       h('div', { class: 'pic', style: m.thumb ? { backgroundImage: `url(/media/${m.thumb})` } : {} }, m.thumb ? '' : 'Audio'),
@@ -93,6 +95,32 @@ function formatsPanel() {
       h('button', { type: 'button', class: 'card pick', onclick: act(async () => { await openNew(newProject()); S.openTab('media'); }) }, thumb(newProject(), 0), 'Blank', h('small', {}, 'Start from your own footage.')))];
 }
 
+/* ---------- avatar ---------- */
+let hearing = '';
+async function voiceFile([f]) {
+  if (!f || hearing) return;
+  if (S.p.main.length && !confirm('Use this recording in place of the footage already in this reel?')) return;
+  if (!S.p.avatar) setAvatar(newAvatar());
+  hearing = 'Preparing your voice…'; renderIf('avatar');
+  try { await addTake(f, (m) => { hearing = m; renderIf('avatar'); }, 'split'); sheet(null); } finally { hearing = ''; renderIf('avatar'); }
+}
+function face(look) { const c = h('canvas', { width: 260, height: 250 }), x = c.getContext('2d'); x.scale(0.36, 0.36); x.translate(-179, -210); drawAvatar(x, look, THEMES[S.p.theme], 1, { open: 0, shape: 0, hiss: 0, stress: 0 }); return c; }
+function avatarPanel() {
+  const a = S.p.avatar, is = (id) => a && Object.entries(newAvatar(id)).every(([k, v]) => a[k] === v);
+  // Typing in a colour keeps the panel still; other choices redraw it.
+  const set = (k, kind) => (v) => setAvatar({ ...S.p.avatar, [k]: v }, { key: 'avatar' + k, kind });
+  const input = h('input', { type: 'file', accept: 'audio/*,.m4a,.mp3,.wav,.aac', onchange: act(async () => { const f = [...input.files]; input.value = ''; await voiceFile(f); }) });
+  const drop = h('label', { class: 'drop', ondragover: (e) => { e.preventDefault(); drop.classList.add('over'); }, ondragleave: () => drop.classList.remove('over'), ondrop: act(async (e) => { e.preventDefault(); drop.classList.remove('over'); await voiceFile([...e.dataTransfer.files]); }) }, input, hearing || 'Or drop in a voice memo');
+  return [h('h2', {}, 'Avatar'), h('p', {}, 'A drawn presenter that speaks with your recorded voice, so you never have to be on camera.'),
+    h('div', { class: 'row' }, button('Record your voice', () => { if (!S.p.avatar) setAvatar(newAvatar()); openRecorder(true); }, 'main', { disabled: !!hearing })), drop,
+    h('h3', {}, 'Character'),
+    h('div', { class: 'cards duo' }, Object.entries(PRESETS).map(([id, p]) => h('button', { type: 'button', class: 'card pick', 'aria-pressed': String(!!is(id)), onclick: () => setAvatar(newAvatar(id)) }, face(p), p.name))),
+    a && h('h3', {}, 'Make it your own'),
+    a && h('div', { class: 'two' }, pick('Hair', a.hair, set('hair'), HAIR), color('Hair color', a.hairColor, set('hairColor', 'edit')), pick('Beard', a.beard, set('beard'), BEARDS), color('Skin', a.skin, set('skin', 'edit')),
+      pick('Outfit', a.top, set('top'), TOPS), color('Outfit color', a.topColor, set('topColor', 'edit')), pick('Glasses', a.glasses, set('glasses'), GLASSES)),
+    a && h('p', {}, 'New reels start with this character.'), a && button('Turn off avatar', () => setAvatar(null), 'quiet danger')];
+}
+
 /* ---------- infographics ---------- */
 function graphicsPanel() {
   const th = THEMES[S.p.theme];
@@ -102,7 +130,7 @@ function graphicsPanel() {
       x.fillStyle = th.bg[1]; x.fillRect(0, 0, 540, c.height); x.scale(0.5, 0.5); drawGraphic(x, th, { ...g, y: hh / 2 + 30 }, 50);
       return h('button', { type: 'button', class: 'card pick', onclick: () => {
         const n = newGraphic(type, structuredClone(G.defaults), { start: S.t, end: S.t + (type === 'text' ? 2.5 : 4) });
-        change((p) => { p.graphics.push(S.p.stage ? place(n, th, S.p.stage) : n); }); select(n.id); seek(n.start + 1.9); S.openSettings();
+        change((p) => { p.graphics.push(S.p.stage ? place(n, th, S.p.stage, !!S.p.avatar) : n); }); select(n.id); seek(n.start + 1.9); S.openSettings();
       } }, c, G.name, h('small', {}, G.hint));
     }))];
 }
@@ -167,7 +195,7 @@ function ideasPanel() {
   return [h('h2', {}, 'Suggestions'), h('p', {}, S.p.captions.words.length ? 'Based on your subtitles and where the screen sits still.' : 'Add subtitles first. Suggestions come from what you say.'),
     list.length ? h('div', { class: 'cards' }, list.map((s) => h('div', { class: 'card' }, `${time(s.start)}  ${s.kind === 'broll' ? 'B-roll: ' + s.cue : GRAPHICS[s.type].name}`, h('small', {}, s.why), s.kind === 'broll' && h('small', {}, stock(s.cue)),
       h('div', { class: 'row', style: { margin: '10px 0 0' } }, button('Add', () => {
-        const c = s.kind === 'broll' ? newBroll({ cue: s.cue, start: s.start, end: s.end, transition: 'slide' }) : place(newGraphic(s.type, { ...GRAPHICS[s.type].defaults, ...s.props }, { start: s.start, end: s.end }), THEMES[S.p.theme], S.p.stage);
+        const c = s.kind === 'broll' ? newBroll({ cue: s.cue, start: s.start, end: s.end, transition: 'slide' }) : place(newGraphic(s.type, { ...GRAPHICS[s.type].defaults, ...s.props }, { start: s.start, end: s.end }), THEMES[S.p.theme], S.p.stage, !!S.p.avatar);
         change((p) => { p[s.kind === 'broll' ? 'broll' : 'graphics'].push(c); }); select(c.id); seek(s.start + 0.6); sheet(null);
       }), button('Show', () => seek(s.start), 'quiet'))))) : S.p.captions.words.length ? h('p', {}, 'Nothing to add right now.') : null];
 }
@@ -178,7 +206,7 @@ function checkPanel() {
 }
 
 export const STAGES = { front: 'Low, in front of you', split: 'Split screen, above you', middle: 'Middle of the screen' };
-const PANELS = { formats: formatsPanel, media: mediaPanel, graphics: graphicsPanel, subtitles: subtitlesPanel, ideas: ideasPanel, check: checkPanel };
+const PANELS = { formats: formatsPanel, media: mediaPanel, avatar: avatarPanel, graphics: graphicsPanel, subtitles: subtitlesPanel, ideas: ideasPanel, check: checkPanel };
 let shown = null;
 function panel() {
   if (!S.p) return;
@@ -221,7 +249,7 @@ function inspector() {
       m?.kind === 'video' && range('Speed', c.speed, (v) => change(() => { const x = find(c.id)?.clip; if (x) { x.speed = v; x.end = Math.min(x.end, x.start + (m.duration - x.in) / v); } }, { key: 'sp' + c.id, kind: 'edit' }), 0.5, 3, 0.25, (v) => v + 'x'),
       range('Darken', c.dim, set('dim'), 0, 0.8, 0.05, pct), ...framing()];
   } else if (track === 'main') {
-    kids = [h('h2', {}, 'Footage'), h('p', {}, m?.name || 'This file is missing from your library.'), m?.audio && range('Volume', c.volume, set('volume'), 0, 2, 0.05, pct), timing(), ...framing(), h('p', {}, 'Split at a key phrase, then zoom one side to about 1.15x for a punch-in.')];
+    kids = [h('h2', {}, m?.kind === 'audio' ? 'Voice' : 'Footage'), h('p', {}, m?.name || 'This file is missing from your library.'), m?.audio && range('Volume', c.volume, set('volume'), 0, 2, 0.05, pct), timing(), ...framing(), h('p', {}, 'Split at a key phrase, then zoom one side to about 1.15x for a punch-in.')];
   } else {
     kids = [h('h2', {}, 'Music'), h('p', {}, `${m?.name || 'Missing file'}. Loops to fit and fades out. Use music you have the rights to, or add a trending sound in Instagram after you upload.`), range('Volume', c.volume, set('volume'), 0, 1, 0.02, pct), m && range('Start track at', c.in || 0, set('in'), 0, Math.floor(m.duration), 0.5, (v) => v + 's'), toggle('Lower under your voice', c.duck, set('duck'))];
   }
@@ -239,7 +267,7 @@ function reelSettings() {
         q.theme = id;
       }) }, c, t.name);
     })),
-    p.main.length > 0 && pick('Where visuals go', p.stage || 'middle', (v) => change((q) => { q.stage = v; q.graphics = q.graphics.map((g) => place(g, THEMES[q.theme], v)); }), STAGES),
+    p.main.length > 0 && pick('Where visuals go', p.stage || 'middle', (v) => change((q) => { q.stage = v; q.graphics = q.graphics.map((g) => place(g, THEMES[q.theme], v, !!q.avatar)); }), STAGES),
     h('h3', {}, 'On every frame'), text('Your handle', p.handle, top('handle'), { placeholder: '@yourname' }), toggle('Progress bar', p.progress, top('progress')),
     toggle('Disclaimer', p.disclaimer.on, (v) => change((q) => { q.disclaimer.on = v; }, { kind: 'edit' })), text('Disclaimer text', p.disclaimer.text, (v) => change((q) => { q.disclaimer.text = v; }, { key: 'disc', kind: 'edit' }))];
 }

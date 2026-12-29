@@ -1,6 +1,7 @@
 // Draws one frame of a project. Preview and export both call drawFrame, so they always match.
 import { W, H, THEMES, FONTS, SAFE, clamp, duration, activeAt } from './model.js';
 import { chunk, isFigure } from './words.js';
+import { avatarFrame, mouthAt, voices } from './avatar.js';
 import { drawGraphic, roundRect, ease, back } from './graphics.js';
 
 const FULL = [0, 0, W, H];
@@ -69,8 +70,9 @@ function drawBroll(ctx, th, clip, t, src, k, exporting) {
 
 const SPLIT = 960;
 /** 0..1: how far the speaker has moved aside for a card. Stays put between cards that touch. */
-function beside(p, t) {
-  const cards = p.graphics.filter((g) => g.card);
+function beside(p, t, drawn) {
+  // Headlines sit over a filmed speaker, but would hide a drawn face, so those count too.
+  const cards = p.graphics.filter((g) => g.card || drawn);
   return Math.max(0, ...activeAt(cards, t).map((g) => Math.min(
     cards.some((o) => o !== g && Math.abs(o.end - g.start) < 0.05) ? 1 : ease((t - g.start) / TR),
     cards.some((o) => o !== g && Math.abs(o.start - g.end) < 0.05) ? 1 : ease((g.end - t) / TR))));
@@ -151,7 +153,11 @@ export function drawFrame(ctx, p, t, source, { exporting = false, guides = false
   ctx.save(); ctx.textBaseline = 'alphabetic';
   background(ctx, th, t);
 
-  const main = activeAt(p.main, t).at(-1), src = main && source(main);
+  const main = activeAt(p.main, t).at(-1);
+  let src = main && source(main);
+  // The avatar speaks for voice-only recordings, and waits quietly where there is no footage at all.
+  if (!src && p.avatar && (!main || voices.has(main.mediaId))) src = avatarFrame(p.avatar, th, t, main && mouthAt(voices.get(main.mediaId), main.in + t - main.start));
+  const drawn = !!src?.drawn;
   // An empty slot must never hide or move the speaker.
   const slots = activeAt(p.broll, t), broll = slots.filter((c) => c.mediaId || (!exporting && !src)).at(-1);
   // Clips that touch hand over directly: the earlier one stays underneath while the next one enters.
@@ -164,12 +170,12 @@ export function drawFrame(ctx, p, t, source, { exporting = false, guides = false
     if (!cut && !after) k = Math.min(k, ease((broll.end - t) / TR));
   }
   let rect = FULL;
-  if (p.stage === 'split' && src && !broll) rect = lerp(FULL, [0, SPLIT, W, H - SPLIT], beside(p, t));
+  if ((p.stage === 'split' || drawn) && src && !broll) rect = lerp(FULL, [0, SPLIT, W, H - SPLIT], beside(p, t, drawn));
   if (broll?.layout === 'top') rect = lerp(FULL, [0, H / 2, W, H / 2], k);
   if (broll?.layout === 'bottom') rect = lerp(FULL, [0, 0, W, H / 2], k);
   // In a half-height frame, show the top of the shot, where the recorder asks for your face.
   const lean = rect[3] < H ? -0.95 * (H - rect[3]) / (H / 2) : 0;
-  const drawMain = (r, radius) => src && cover(ctx, src, r, main.zoom, main.x, clamp(main.y + lean, -1, 1), radius);
+  const drawMain = (r, radius) => src && cover(ctx, src, r, main?.zoom, main?.x, clamp((main?.y || 0) + lean, -1, 1), radius);
   drawMain(rect, 0);
   if (broll) {
     if (before && k < 1 && t - broll.start < TR) drawBroll(ctx, th, before, before.end, source(before), 1, exporting);
