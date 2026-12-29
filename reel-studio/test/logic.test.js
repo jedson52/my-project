@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { compound, tighten, newProject, newMain, newGraphic, parseItems, fmt, splitClip, duration } from '../public/js/model.js';
-import { figures, chunk, spread, retext, toSrt, fromSrt, useTake } from '../public/js/words.js';
+import { figures, chunk, spread, retext, toSrt, fromSrt, useTake, useWords } from '../public/js/words.js';
 import { TEMPLATES, fromTemplate } from '../public/js/templates.js';
 import { check, suggest, parseFigure } from '../public/js/advice.js';
 import { audioArgs } from '../server/render.js';
@@ -24,6 +24,8 @@ test('spoken numbers become figures', () => {
     ['in nineteen ninety nine', 'in 1999'],
     ['twenty twenty-six', '2026'],
     ['your four oh one k is', 'your 401(k) is'],
+    ['your 401 K and your 401k.', 'your 401(k) and your 401(k).'],
+    ['room 401. K is', 'room 401. K is'],
     ['the S and P five hundred', 'the S&P 500'],
     ['one of three ways', 'one of three ways'],
     ['every ten years', 'every 10 years'],
@@ -135,4 +137,20 @@ test('skipped lines drop their visuals', () => {
   const p = fromTemplate('system'), w = p.captions.words, cut = w.filter((x) => x.s < 6.3 || x.s > 9.4);
   const heard = cut.map((x) => (x.s > 9.4 ? { ...x, s: x.s - 3, e: x.e - 3 } : x));
   assert.ok(!useTake(p, { id: 'm', duration: 40 }, heard).project.graphics.some((g) => g.type === 'stat'));
+});
+test('transcribing imported footage lines the visuals up, and leaves them alone without a script match', () => {
+  const p = fromTemplate('waiting'), heard = p.captions.words.map((w) => ({ w: w.w, s: w.s * 1.3 + 2, e: w.e * 1.3 + 2 }));
+  p.main = [{ id: 'f', mediaId: 'm', start: 0, end: duration(p) * 1.3 + 5, in: 0 }];
+  const { matched, project: q } = useWords(p, heard);
+  assert.ok(matched > 0.9); assert.equal(q.graphics.length, p.graphics.length); assert.deepEqual(q.main, p.main);
+  p.graphics.forEach((g, i) => {
+    if (!i) return;
+    const at = heard[p.captions.words.findIndex((w) => w.s >= g.start - 0.01)].s;
+    assert.ok(Math.abs(q.graphics[i].start - at) < 0.4, `${g.type}: ${q.graphics[i].start} vs ${at}`);
+  });
+  // Transcribing again must not move anything.
+  useWords(q, heard).project.graphics.forEach((g, i) => assert.ok(Math.abs(g.start - q.graphics[i].start) < 0.05 && Math.abs(g.end - q.graphics[i].end) < 0.05));
+  const other = useWords(p, spread('completely unrelated talk about gardening', 1, 9)).project;
+  assert.deepEqual(other.graphics, p.graphics); assert.equal(other.captions.words[0].w, 'completely');
+  assert.deepEqual(useWords({ ...p, captions: { ...p.captions, words: [] } }, heard).project.graphics, p.graphics);
 });

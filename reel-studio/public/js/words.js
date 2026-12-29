@@ -67,6 +67,8 @@ export function figures(words) {
     if (b === 'four' && ['oh', 'o', 'zero'].includes(at(1)) && ['one', 'onek'].includes(at(2)) && (at(2) === 'onek' || /^ks?$/.test(at(3)))) {
       emit('401(k)', i + (at(2) === 'onek' ? 3 : 4)); continue;
     }
+    if (/^401ks?$/.test(b)) { emit('401(k)', i + 1); continue; }
+    if (b === '401' && !tail(words[i].w) && /^ks?$/.test(at(1))) { emit('401(k)', i + 2); continue; }
     if (/^s$/.test(b) && ['and', '&'].includes(at(1)) && at(2) === 'p') { emit('S&P', i + 3); continue; }
     const lead = (b === 'dollar' || b === 'dollars') && !tail(words[i].w) ? 1 : 0; // "dollar five hundred"
     const article = b === 'a' && (at(1) in SCALE || at(1) === 'hundred');
@@ -184,6 +186,15 @@ export function retime(project, words, end) {
     return len > 0.3 && !(matched >= 0.35 && lines.length > 2 && !lines.some((i) => said.has(i)) && len < (c.end - c.start) / 2);
   }).map(([, d]) => d);
   return { matched, project: { ...project, graphics: keep(project.graphics), broll: keep(project.broll), captions: { ...project.captions, words } } };
+}
+
+/** New subtitles for footage already on the timeline. Visuals follow the voice if it reads the reel's script; otherwise they stay put. */
+export function useWords(project, heard) {
+  const words = figures(heard), had = project.graphics.length + project.broll.length;
+  const plainly = { matched: 0, project: { ...project, captions: { ...project.captions, words } } };
+  if (!had || !project.captions.words.length) return plainly;
+  const r = retime(project, words, Math.max(words.at(-1).e, ...project.main.map((c) => c.end)));
+  return r.matched >= 0.35 ? r : plainly;
 }
 
 /** Put a new recording into a reel: trim the dead air at both ends and line the visuals up with the voice. */

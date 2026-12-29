@@ -30,7 +30,7 @@ Pick a format, edit its script, then press **Record**. The script scrolls while 
 
 1. **Formats**: open a format (Nobody shows you how, Cost of waiting, This vs that, Three steps, Budget breakdown, Myth check) or start blank.
 2. **Media**: record yourself, or drop in a talking clip and press **Footage**. Add b-roll clips, photos and music the same way.
-3. **Subtitles**: press **Transcribe footage**, fix any words, pick a style. **Cut pauses** removes silences and keeps everything in sync.
+3. **Subtitles**: press **Transcribe footage**, fix any words, pick a style. If you read the format's script, its visuals move to the moment you said each line. **Cut pauses** removes silences and keeps everything in sync.
 4. **Suggestions**: adds graphics for figures you mention, and b-roll where the screen sits still.
 5. **Reel check**: covers the hook, pacing, Instagram's button areas, promise-like wording and the disclaimer.
 6. **Export reel**.

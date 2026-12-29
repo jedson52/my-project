@@ -69,8 +69,9 @@ export function audioArgs(voices, music, duration) {
   voices.forEach(({ file, clip }, i) => {
     inputs.push(...SAFE_IN, '-ss', String(clip.in || 0), '-t', String(clip.end - clip.start), '-i', file);
     const ms = Math.round(clip.start * 1000), len = clip.end - clip.start;
-    // 8 ms ramps keep jump cuts from clicking.
-    graph.push(`[${i}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume=${num(clip.volume, 0, 4, 1)},afade=t=in:d=0.008,afade=t=out:st=${Math.max(0, len - 0.008).toFixed(3)}:d=0.008,adelay=${ms}|${ms},${end}[v${i}]`);
+    // 8 ms ramps keep jump cuts from clicking. Renumbering the timestamps after adelay matters:
+    // without it, ffmpeg 6 and 8 silence every video clip after the first.
+    graph.push(`[${i}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume=${num(clip.volume, 0, 4, 1)},afade=t=in:d=0.008,afade=t=out:st=${Math.max(0, len - 0.008).toFixed(3)}:d=0.008,adelay=${ms}|${ms},asetpts=N/SR/TB,${end}[v${i}]`);
   });
   if (voices.length) graph.push(voices.length > 1 ? `${voices.map((_, i) => `[v${i}]`).join('')}amix=inputs=${voices.length}:duration=first,volume=${voices.length}[voice]` : '[v0]anull[voice]');
   let last = 'voice';
@@ -86,7 +87,8 @@ export function audioArgs(voices, music, duration) {
     }
   }
   if (!voices.length && !music) return null;
-  graph.push(`[${last}]loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[out]`);
+  // The stated layout is for the ffmpeg that npm installs, which can't work it out after loudnorm.
+  graph.push(`[${last}]loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,aformat=channel_layouts=stereo[out]`);
   return [...inputs, '-filter_complex', graph.join(';')];
 }
 

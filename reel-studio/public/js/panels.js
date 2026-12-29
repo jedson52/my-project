@@ -1,7 +1,7 @@
 // Left-hand tool panels and the right-hand settings for whatever is selected.
 import { S, on, change, select, find, api, openNew, emit } from './store.js';
 import { THEMES, FONTS, CAPTION_PRESETS, captionStyle, LAYOUTS, MOTIONS, TRANSITIONS, newBroll, newMain, newGraphic, newProject, duration, tighten, clamp, W, H } from './model.js';
-import { chunk, figures, retext, spread, toSrt, fromSrt } from './words.js';
+import { chunk, useWords, retext, spread, toSrt, fromSrt } from './words.js';
 import { GRAPHICS, graphicHeight, drawGraphic, place } from './graphics.js';
 import { TEMPLATES, fromTemplate } from './templates.js';
 import { check, suggest } from './advice.js';
@@ -117,8 +117,9 @@ async function transcribe() {
   try { words = await listen(clips, (msg) => { busy = msg; renderIf('subtitles'); }); } finally { busy = ''; renderIf('subtitles'); }
   if (S.p.id !== id) return;
   if (!words.length) throw new Error('No speech was found in this clip.');
-  change((p) => { p.captions.words = figures(words); });
-  toast(`Added ${S.p.captions.words.length} words. Check names and numbers before you post.`);
+  const { project, matched } = useWords(S.p, words);
+  change(() => project); if (S.sel && !find(S.sel)) select(null);
+  toast(`Added ${S.p.captions.words.length} words${matched ? ' and lined your visuals up with your voice' : ''}. Check names and numbers before you post.`);
 }
 function subtitlesPanel() {
   const words = S.p.captions.words, st = S.p.captions.style, chunks = chunk(words, st.maxWords);
