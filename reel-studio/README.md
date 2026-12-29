@@ -45,6 +45,10 @@ New reels start with the character you used last. Lip movement comes from the so
 
 Keys: Space plays, S splits, Delete removes, arrow keys step one frame (Shift: one second), Ctrl or Cmd + Z undoes.
 
+## Change the theme
+
+Press **Theme** at the top (on a phone: **My reels**, then **Theme**) and pick Studio, Ocean, Vault, Sunset, Daylight or Linen. This changes only the app's own colors, and each device remembers its choice. A reel's colors are under **Reel settings**.
+
 ## Good to know
 
 - Everything stays in `reel-studio/data`. Nothing is uploaded to the internet. The first transcription downloads a 103 MB English speech model from GitHub.

@@ -10,11 +10,12 @@ import { exportDialog, cover } from './export.js';
 import { sheet } from './panels.js';
 import { openRecorder } from './record.js';
 import { poll } from './store.js';
+import { lookDialog } from './look.js';
 
 function header() {
   $('#top').replaceChildren(...[
     h('input', { value: S.p.name, 'aria-label': 'Reel name', oninput: (e) => change((p) => { p.name = e.target.value; }, { key: 'name', kind: 'edit' }) }),
-    button('My reels', act(library), 'quiet'), !onPhone && button('Use on phone', act(phoneDialog), 'quiet wide'), h('span', { class: 'saved', id: 'saved' }), h('span', { class: 'grow' }),
+    button('My reels', act(library), 'quiet'), !onPhone && button('Use on phone', act(phoneDialog), 'quiet wide'), button('Theme', lookDialog, 'quiet wide'), h('span', { class: 'saved', id: 'saved' }), h('span', { class: 'grow' }),
     button('Undo', undo, 'quiet', { id: 'undo', disabled: !canUndo() }), button('Redo', redo, 'quiet wide', { id: 'redo', disabled: !canRedo() }),
     button('Export', exportDialog, 'main')].filter(Boolean));
 }
@@ -37,7 +38,7 @@ async function library() {
       if (!confirm(`Delete "${S.p.name}"? This can't be undone.`)) return;
       const id = S.p.id, next = all.find((p) => p.id !== id), full = next ? await api('projects/' + next.id) : fromTemplate('waiting');
       closeDialog(); if (next) await open(full); else await openNew(full); await api('projects/' + id, { method: 'DELETE' });
-    }), 'quiet danger'), button('Make a copy', act(async () => { const c = structuredClone(S.p); c.id = uid(); c.name += ' copy'; closeDialog(); await openNew(c); })), button('Close', closeDialog)));
+    }), 'quiet danger'), button('Make a copy', act(async () => { const c = structuredClone(S.p); c.id = uid(); c.name += ' copy'; closeDialog(); await openNew(c); })), button('Theme', lookDialog, 'phone'), button('Close', closeDialog)));
 }
 function transport() {
   $('#transport').replaceChildren(button(S.p.avatar ? 'Record voice' : 'Record', () => openRecorder(), 'rec', { title: S.p.avatar ? 'Record your voice with the script on screen' : 'Film yourself with the script and visuals on screen' }), button('Start', () => seek(0), 'quiet wide'), button(S.playing ? 'Pause' : 'Play', () => (S.playing ? pause() : play()), 'main', { style: { minWidth: '76px' }, title: 'Space' }), h('output', { id: 'clock' }),
