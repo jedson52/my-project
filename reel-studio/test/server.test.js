@@ -41,6 +41,16 @@ test('upload, export and download', async () => {
   assert.match(log, /h264.*1080x1920/); assert.match(log, /aac/); assert.match(log, /Duration: 00:00:02\.0/);
   assert.deepEqual(await fsp.readdir(path.join(dir, 'tmp')), []);
 });
+test('a voice recording gets mouth movement, kept until it is deleted', async () => {
+  const wav = await make('v.wav', ['-f', 'lavfi', '-i', 'sine=f=300:d=1', '-af', 'apad=pad_dur=1']);
+  const [, m] = await api('/api/media?name=v.wav', 'POST', wav), [code, frames] = await api(`/api/media/${m.id}/mouth`);
+  assert.equal(m.kind, 'audio'); assert.equal(code, 200); assert.ok(Math.abs(frames.length / 4 - m.duration * 30) <= 1);
+  assert.ok(frames[15 * 4] > 30, 'open while sounding'); assert.equal(frames[50 * 4], 0, 'shut in silence');
+  assert.ok((await api('/api/media'))[1].every((x) => x.kind), 'the library lists only media');
+  await api('/api/media/' + m.id, 'DELETE');
+  assert.ok(!(await fsp.readdir(path.join(dir, 'media'))).some((f) => f.startsWith(m.id)));
+  assert.equal((await api('/api/media/none/mouth'))[0], 404);
+});
 test('bad uploads are refused with a reason', async () => {
   const [status, body] = await api('/api/media?name=x.txt', 'POST', 'hello');
   assert.equal(status, 415); assert.match(body.error, /can read/);

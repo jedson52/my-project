@@ -80,4 +80,11 @@ export async function open(p) {
   S.p = p; S.rev = p.rev || 0; S.sel = null; S.t = 0; past = []; future = []; lastKey = null;
   localStorage.setItem('reel-last', p.id); forgetChunks(); emit('open'); emit('all');
 }
-export async function openNew(p) { await open(p); save(); }
+export async function openNew(p) {
+  // New reels start with the avatar you used last; null means it was switched off on purpose.
+  if (p.avatar === undefined) { try { p.avatar = JSON.parse(localStorage.getItem('reel-avatar')); } catch { p.avatar = null; } }
+  await open(p); save();
+}
+export function setAvatar(look, opts) {
+  localStorage.setItem('reel-avatar', JSON.stringify(look)); change((p) => { p.avatar = look; }, opts);
+}

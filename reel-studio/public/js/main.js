@@ -40,7 +40,7 @@ async function library() {
     }), 'quiet danger'), button('Make a copy', act(async () => { const c = structuredClone(S.p); c.id = uid(); c.name += ' copy'; closeDialog(); await openNew(c); })), button('Close', closeDialog)));
 }
 function transport() {
-  $('#transport').replaceChildren(button('Record', openRecorder, 'rec', { title: 'Film yourself with the script and visuals on screen' }), button('Start', () => seek(0), 'quiet wide'), button(S.playing ? 'Pause' : 'Play', () => (S.playing ? pause() : play()), 'main', { style: { minWidth: '76px' }, title: 'Space' }), h('output', { id: 'clock' }),
+  $('#transport').replaceChildren(button(S.p.avatar ? 'Record voice' : 'Record', () => openRecorder(), 'rec', { title: S.p.avatar ? 'Record your voice with the script on screen' : 'Film yourself with the script and visuals on screen' }), button('Start', () => seek(0), 'quiet wide'), button(S.playing ? 'Pause' : 'Play', () => (S.playing ? pause() : play()), 'main', { style: { minWidth: '76px' }, title: 'Space' }), h('output', { id: 'clock' }),
     button('Guides', () => { S.guides = !S.guides; transport(); redraw(); }, '', { 'aria-pressed': String(S.guides), title: "Shade the areas Instagram's own buttons and text can cover" }), button('Save cover', act(cover), 'quiet wide', { title: 'Save this frame as a PNG' }));
   clock();
 }
@@ -48,6 +48,7 @@ const clock = () => { const c = $('#clock'); if (c) c.textContent = `${time(S.t)
 
 on((k) => {
   if (k === 'open') { header(); transport(); }
+  if (k === 'all') transport();
   if (k === 'all' || k === 'edit') { $('#undo').disabled = !canUndo(); $('#redo').disabled = !canRedo(); const n = $('#top input'); if (n !== document.activeElement) n.value = S.p.name; }
   if (k === 'playing') transport();
   if (k === 'time') clock();

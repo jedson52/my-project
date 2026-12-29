@@ -1,7 +1,7 @@
 import { S, api, flush } from './store.js';
 import { duration, FPS, W, H } from './model.js';
 import { drawFrame } from './compositor.js';
-import { pause, url, touch } from './player.js';
+import { pause, url, touch, loadVoices } from './player.js';
 import { check } from './advice.js';
 import { h, button, dialog, closeDialog, toast, act } from './ui.js';
 import { heightOf } from './panels.js';
@@ -35,6 +35,7 @@ async function run() {
     await flush();
     const p = structuredClone(S.p), media = new Map(S.media), total = duration(p), n = Math.max(1, Math.round(total * FPS)), started = performance.now();
     job = await api('render', { method: 'POST', body: { project: p, duration: n / FPS, fps: FPS }, signal: ac.signal });
+    await loadVoices(p);
     const stills = new Map();
     for (const c of [...p.main, ...p.broll]) { const m = media.get(c.mediaId); if (m?.kind === 'image' && !stills.has(m.id)) stills.set(m.id, await bitmap(url(m), ac.signal)); }
     const cv = h('canvas', { width: W, height: H }), ctx = cv.getContext('2d'), held = new Map();
